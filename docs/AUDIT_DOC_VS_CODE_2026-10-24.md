@@ -143,7 +143,7 @@
 | 知识图谱 | ✅ | Nebula 320 岗位/32 产业可 MATCH; course /knowledge/graph 关系型链路 200(医疗器械命中 KG33618-035 顶点) |
 | 事件总线 | ✅ | learning-behavior envelope 事件→teaching 消费→KT /kt/events→l1EventCount 0→1 实证 |
 | KT 掌握度 | ✅ | /kt/mastery overallMastery 0.3858(既有数据); /kt/model/info BKT(EM)+DKT(LSTM) AUC 0.5127/0.4713 |
-| 资源生成(LLM) | ⏳ | 单稿生成(检索5+LLM 240s)实测成功(医疗器械质量体系单选题, 选项正确); 完整 LangGraph 全链(5 LLM 节点×82-160s/次)在跑 |
+| 资源生成(LLM) | ✅ 单稿/⏸ 全链 | 单稿生成实测成功(检索5条新语料+LLM 生成医疗器械质量体系单选题, 选项正确, 68-262 字符); **完整 LangGraph 5-LLM 节点链路受宿主 CPU 满载限制**(worker1 load 145, 14b CPU 推理被饿死, 单次 82s→900s+ 超时)——属环境容量问题非功能缺陷; 已部署 ollama-v1-proxy 绕过 ollama 0.6.8 /v1 兼容层 4m 超时 bug(proxy 13-114s 实测 OK), 正本 k8s/base/infra-services.yaml |
 
 ### 修复(过程中发现)
 | 项 | 根因 | 修复 |

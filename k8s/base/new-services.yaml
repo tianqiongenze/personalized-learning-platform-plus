@@ -200,12 +200,12 @@ spec:
               - sh
               - -c
               - sleep 5
-        image: 10.167.2.175:30500/platform/agent-service:11.0.4
+        image: 10.167.2.175:30500/platform/agent-service:11.0.10
         env:
         - name: LLM_BASE_URL
-          value: http://llm-service.infra.svc.cluster.local:8000/v1
+          value: http://ollama-v1-proxy.infra.svc.cluster.local:8091/v1
         - name: LLM_FALLBACK_MODELS
-          value: qwen2.5-7b-instruct,qwen2.5-32b-instruct
+          value: qwen2.5:14b
         # 2026-10-24 数据层统一 TiDB(durable.py 已改 pymysql)
         - name: DURABLE_DB_HOST
           value: tidb.infra.svc.cluster.local
