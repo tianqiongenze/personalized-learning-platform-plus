@@ -161,3 +161,10 @@ CoreDNS 余波→bookie DNS 失败→Pulsar 不可写 2d9h; platform/edu vs publ
 - **litellm DB**: postgres 已建但 Prisma 迁移 600s 超时→回滚 DATABASE_URL, 诚实搁置(主链直连 ollama 不受影响)
 - **事故**: k8s-master 磁盘 99%→DiskPressure→CRDB-a Pending→NodePort 拒连; builder prune 34GB+kubelet 重启恢复(69% 仍需关注)
 - 详见 docs/AUDIT_DOC_VS_CODE_2026-10-24.md §六
+
+## 阶段14(2026-12-04): 新增33618电子资源全量导入 + 全链路复测
+
+- **资源导入**: kg33618_corpus_300.json 320 条岗位语料 → NebulaGraph(seed_v2: industry 14→32/post 50→320/kp 271→1353/边 590→1942, fail=0) + Milvus kg33618_docs(320 向量, 断点续灌) + TiDB course_db.kg33618_corpus(320 行)
+- **E2E 复测**: IAM 登录✅ / 检索(RAG 命中新语料)✅ / Nebula MATCH 新岗位✅ / 事件总线(learning-behavior→teaching→KT l1 0→1→5)✅ / KT 掌握度 0.3858✅ / 单稿 LLM 生成✅(完整 LangGraph 5-LLM 节点受 CPU 推理 82-160s/次限制在跑)
+- **修复**: ai-service CrashLoop(patch 丢 envFrom + readinessProbe 404, DGO 回写 yaml); agent 11.0.10(五修链: edu_tools 超时 15→120s / 四处陈旧 ns 默认 URL→DNS 失败 / LLM_MODEL 名 qwen2.5-14b-instruct→qwen2.5:14b / generation timeout 60→240s / DGO 回写 yaml)
+- 详见 docs/AUDIT_DOC_VS_CODE_2026-10-24.md §七
