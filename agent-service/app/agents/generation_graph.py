@@ -40,7 +40,7 @@ class GenState(TypedDict):
 
 # 主模型 + fallback 链(LLM_FALLBACK_MODELS 配置时启用); 快速失败→模板降级语义保留
 _llm = build_llm(temperature=0.3, streaming=False,
-                 timeout=60, max_retries=0)
+                 timeout=240, max_retries=0)
 
 
 def parse_intent(state: GenState) -> dict:

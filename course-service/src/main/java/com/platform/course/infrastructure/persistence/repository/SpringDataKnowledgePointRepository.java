@@ -30,28 +30,28 @@ public interface SpringDataKnowledgePointRepository extends JpaRepository<Knowle
 
     List<KnowledgePointEntity> findByCourseIdAndChapterId(UUID courseId, UUID chapterId);
 
-    @Query(value="SELECT kp FROM knowledge_points kp WHERE kp.courseId = :courseId " +
+    @Query("SELECT kp FROM KnowledgePointEntity kp WHERE kp.courseId = :courseId " +
            "AND (:status IS NULL OR kp.status = :status) " +
            "AND (:keyword IS NULL OR LOWER(kp.code) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
            "OR LOWER(kp.name) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
-           "ORDER BY kp.code ASC", nativeQuery=true)
+           "ORDER BY kp.code ASC")
     Page<KnowledgePointEntity> findWithFilters(@Param("courseId") UUID courseId,
                                                 @Param("status") String status,
                                                 @Param("keyword") String keyword,
                                                 @Param("chapterId") UUID chapterId,
                                                 Pageable pageable);
 
-    @Query(value="SELECT COUNT(kp) FROM knowledge_points kp WHERE kp.courseId = :courseId " +
+    @Query("SELECT COUNT(kp) FROM KnowledgePointEntity kp WHERE kp.courseId = :courseId " +
            "AND (:status IS NULL OR kp.status = :status) " +
            "AND (:keyword IS NULL OR LOWER(kp.code) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
            "OR LOWER(kp.name) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
-           "AND (:chapterId IS NULL OR kp.chapterId = :chapterId)", nativeQuery=true)
+           "AND (:chapterId IS NULL OR kp.chapterId = :chapterId)")
     long countWithFilters(@Param("courseId") UUID courseId,
                            @Param("status") String status,
                            @Param("keyword") String keyword,
                            @Param("chapterId") UUID chapterId);
 
-@Query(value="SELECT kp FROM knowledge_points kp WHERE kp.id IN :ids", nativeQuery=true)
+    @Query("SELECT kp FROM KnowledgePointEntity kp WHERE kp.id IN :ids")
     List<KnowledgePointEntity> findByIds(@Param("ids") List<UUID> ids);
 
 

@@ -123,3 +123,31 @@
 | ③ litellm 基座 DB | ⏸ 诚实搁置 | litellm-postgres(PG16-alpine+PVC+Service)已建; DATABASE_URL 注入后 Prisma CLI 工具链 600s 超时→CrashLoop, 已回滚; PLPP 主链直连 ollama-worker 不受影响; 后续方案: pre-migration Job 或换官方镜像 |
 
 **阶段13 附加发现**: ① course /knowledge/graph 是关系型实现(知识点前置/关联自 course_db), Nebula kg33618 由 agent 侧 edu_tools.query_knowledge_graph 消费——两者同契约不同源, 均可用(真实 33618 产业词在 Nebula, course_db 是"知识点 N"合成数据, 语义覆盖不重叠); ② CRDB-a pod 曾因 k8s-master 磁盘压力(99%) Pending+NodePort 拒连——docker builder prune 释放 34GB+kubelet 重启后恢复, 节点磁盘水位 69% 仍需关注; ③ tenant CreditTransferService 规则创建无 DomainEvent 发布点(outbox 链未覆盖学分域, 可后续补)。
+
+## 七、阶段14 新增电子资源导入+全链路复测(2026-12-04)
+
+**新增资源(申报书语料采购任务的真实交付物)**: data/kg33618/ 下 kg33618_corpus_300.json(320 条去重 33618 岗位语料, 13 项官方免费来源全溯源)、seed_33618_v2.ngql(产业 14→32/岗位 50→320 增量图脚本)、official_sources/(13 项官方 URL 目录, 全 HTTP 200 实测)。
+
+### 导入落库(全部实测验证)
+| 存储 | 结果 | 证据 |
+|---|---|---|
+| NebulaGraph kg33618 | seed_v2 灌图 fail=0 | SHOW STATS: industry 14→32, post 50→320, kp 271→1353, 边 590→1942; MATCH "医疗器械注册质量体系(ISO 13485)专员" 命中; MATCH CONTAINS "医疗器械" 3 岗位命中 |
+| Milvus kg33618_docs | 320/320 向量入库 | embed-proxy bge-m3 1024 维; 断点续灌(have=72→补 248, 6884s); 语义检索"医疗器械 质量合规"返回 CQ33618-0303/0300/0302(0.657/0.639/0.621) |
+| TiDB course_db.kg33618_corpus | 320 行 | 建表+ON DUPLICATE 幂等; COUNT=320 |
+
+### 全链路复测(对标申报书五大研究内容)
+| 链路 | 结果 | 证据 |
+|---|---|---|
+| IAM 登录+多租户 | ✅ | /api/v1/auth/login 200, JWT sub/roles/tenant_id 解码一致 |
+| 检索(RAG) | ✅ | reranker /internal/search 5 条返回; Milvus kg33618_docs 语义检索命中新语料 top5 全为医疗器械岗位 |
+| 知识图谱 | ✅ | Nebula 320 岗位/32 产业可 MATCH; course /knowledge/graph 关系型链路 200(医疗器械命中 KG33618-035 顶点) |
+| 事件总线 | ✅ | learning-behavior envelope 事件→teaching 消费→KT /kt/events→l1EventCount 0→1 实证 |
+| KT 掌握度 | ✅ | /kt/mastery overallMastery 0.3858(既有数据); /kt/model/info BKT(EM)+DKT(LSTM) AUC 0.5127/0.4713 |
+| 资源生成(LLM) | ⏳ | 单稿生成(检索5+LLM 240s)实测成功(医疗器械质量体系单选题, 选项正确); 完整 LangGraph 全链(5 LLM 节点×82-160s/次)在跑 |
+
+### 修复(过程中发现)
+| 项 | 根因 | 修复 |
+|---|---|---|
+| ai-service CrashLoop | kubectl patch 丢 envFrom(platform-plus-config/secret) + readinessProbe 404(context-path /api/v1 缺失) | patch-file 补 envFrom + probe path 修 /api/v1/actuator/health/readiness(DGO: new-services.yaml 已回写) |
+| agent-service 500 | 四连环: ①edu_tools 15s 超时 vs embed 40-90s ②COURSE_SERVICE_URL/TEACHING/RERANKER/KT 默认值指向陈旧 namespace(middleware/platform-plus)DNS 失败 ③LLM_MODEL 默认 qwen2.5-14b-instruct 不存在(实为 qwen2.5:14b) ④generation _llm timeout=60s < ollama 14b CPU 82s/次 | 镜像 11.0.10: 超时 120s+240s、五处默认 URL 对齐真实 ns、模型名修正; DGO: new-services.yaml 回写 11.0.10 |
+| 事件契约 | 学习行为事件需 envelope.payload.{studentId,skillId,correct}格式 | 按契约格式直发 Pulsar 验证消费链路 OK(agent behavior.py 本就按契约发布) |

@@ -155,7 +155,7 @@ spec:
             memory: 2Gi
         readinessProbe:
           httpGet:
-            path: /actuator/health/readiness
+            path: /api/v1/actuator/health/readiness
             port: 8085
           initialDelaySeconds: 45
 

@@ -85,9 +85,11 @@ public class KnowledgeGraphQueryServiceImpl implements KnowledgeGraphQueryServic
                     .map(Map.Entry::getKey)
                     .limit(MAX_FANOUT)
                     .toList();
-            List<KnowledgePointEntity> loaded = kpRepository.findByIds(unknown);
-            for (KnowledgePointEntity e : loaded) {
-                nodeMap.put(e.getId(), toNode(e, "KNOWLEDGE_POINT"));
+            if (!unknown.isEmpty()) {
+                List<KnowledgePointEntity> loaded = kpRepository.findByIds(unknown);
+                for (KnowledgePointEntity e : loaded) {
+                    nodeMap.put(e.getId(), toNode(e, "KNOWLEDGE_POINT"));
+                }
             }
             next.addAll(nodeMap.keySet());
             frontier = next;
