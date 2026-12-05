@@ -1,0 +1,5 @@
+[
+ {"student_no":"2024001","course_id":"CH9001","chapter":3,"percent":72,"updated_ms":1764910000000},
+ {"student_no":"2024002","course_id":"CH9001","chapter":5,"percent":100,"updated_ms":1764910200000},
+ {"student_no":"2024003","course_id":"CH9017","chapter":2,"percent":45,"updated_ms":1764910400000}
+]

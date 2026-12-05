@@ -1,0 +1,7 @@
+[
+ {"student_no":"2024001","name":"张明","major_code":"460310","course_code":"BK9001","score":88,"term":"2026秋","updated_ms":1764900000000},
+ {"student_no":"2024002","name":"李华","major_code":"460310","course_code":"BK9001","score":92,"term":"2026秋","updated_ms":1764900100000},
+ {"student_no":"2024003","name":"王强","major_code":"460702","course_code":"ZK9017","score":79,"term":"2026秋","updated_ms":1764900200000},
+ {"student_no":"2024004","name":"赵敏","major_code":"460301","course_code":"ZB9037","score":95,"term":"2026秋","updated_ms":1764900300000},
+ {"student_no":"2024005","name":"陈晨","major_code":"460305","course_code":"BK9005","score":84,"term":"2026秋","updated_ms":1764900400000}
+]

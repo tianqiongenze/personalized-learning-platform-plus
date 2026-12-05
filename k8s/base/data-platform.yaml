@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: data-platform
+  namespace: qianrenqianmian
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: data-platform}
+  template:
+    metadata:
+      labels: {app: data-platform}
+      annotations:
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '8095'
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+      - name: data-platform
+        image: 10.167.2.175:30500/platform/data-platform:1.0.3
+        imagePullPolicy: Always
+        env:
+        - {name: TEI_URL, value: 'http://10.167.2.176:30137'}
+        - {name: LLM_BASE_URL, value: 'http://ollama-eval.ai-platform.svc.cluster.local:11434/v1'}
+        - {name: LLM_NO_THINK, value: '1'}
+        - {name: LLM_MODEL, value: 'qwen3:14b'}
+        ports: [{containerPort: 8095}]
+        readinessProbe:
+          httpGet: {path: /health, port: 8095}
+          initialDelaySeconds: 15
+        resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 500m, memory: 256Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: data-platform
+  namespace: qianrenqianmian
+spec:
+  selector: {app: data-platform}
+  ports: [{port: 8095, targetPort: 8095}]

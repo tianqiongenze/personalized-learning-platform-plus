@@ -1,0 +1,20 @@
+[
+ {
+  "student_no": "2024001",
+  "event_type": "career.updated",
+  "detail": "招生就业系统样例1",
+  "updated_ms": 1764920000000
+ },
+ {
+  "student_no": "2024002",
+  "event_type": "career.updated",
+  "detail": "招生就业系统样例2",
+  "updated_ms": 1764920010000
+ },
+ {
+  "student_no": "2024003",
+  "event_type": "career.updated",
+  "detail": "招生就业系统样例3",
+  "updated_ms": 1764920020000
+ }
+]

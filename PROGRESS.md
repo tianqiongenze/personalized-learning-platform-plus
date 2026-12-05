@@ -175,3 +175,12 @@ CoreDNS 余波→bookie DNS 失败→Pulsar 不可写 2d9h; platform/edu vs publ
 - **非高职内容清理**: K12 压测课程 24,012 门全部 ARCHIVED(备份表 courses_k12_archive/draft_backup_20261205 可回滚);course-service **11.0.11** 列表默认仅 PUBLISHED/DRAFT——端上 total=45 全高职课(BK12/ZK12/ZB21);软著文档 K12 表述改高职口径
 - **E2E 复测**: IAM✅ 课程列表(纯高职)✅ KG 双源✅ KT 0.3858✅ 事件链✅ RAG 320 语料✅ qwen3:14b 生成质量实测✅(二叉树遍历单选题, 数学正确);qwen3:30b 主力 CPU 满载排队(llama-server 900%+CPU), 性能依赖 GPU——申报书"≤30s"指标 CPU-only 环境不可达, 如实记录
 - 详细报告: docs/TEST_REPORT_2026-12-05.md
+
+## 阶段16(2026-12-05): 数据中台 Data Agent + 流批一体 + 10 外部系统对接(TOGAF 全流程)
+
+- **能力三问回答**: ①Data Agent: 之前✗ → 现在✅(data-platform 服务, NL→受控 SQL→血缘回显); ②流批一体: 之前✗ → 现在✅(adapter 流/批双契约写同一湖层, 统一 ADS 服务); ③数据湖 Iceberg: 之前✗ → 现在架构就位(v2 MOR 设计+MinIO S3 位, pyiceberg 接口预留, 教学环境 LZ/DWD/ADS 分层落地)
+- **TEI embedding 接入**: NodePort 30137(10.167.2.176:11437), OpenAI 兼容 1024 维实测; svc ClusterIP 在 qianrenqianmian pod 内 hairpin 拒连 → env 直连宿主 IP(已记录)
+- **10 外部系统 adapter**: 教务/超星泛雅/实训/竞赛/企业实践/1+X证书/招生就业/学工/图书/OA — BaseAdapter 统一契约(health/pull_stream/pull_batch/push), 真实 API 未开放系统 MODE=simulation(生产域 Mock 零残留铁律), 联调 10/10 healthy
+- **Data Agent E2E**: tei_recall=True + SQLGuard passed + lineage=[dwd.learning_progress] + qwen3:14b 生成合法只读 SQL(全链路: TEI 召回→LLM NL2SQL→守卫→血缘)
+- **TOGAF 文档**: docs/TOGAF_DATA_PLATFORM_ARCHITECTURE.md(A-E 五阶段+迁移治理)
+- 部署: data-platform 1.0.3(qianrenqianmian, 正本 k8s/base/data-platform.yaml); 联测: stream/sync + batch/reconcile + agent/data-query 全 200
