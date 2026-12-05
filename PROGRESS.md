@@ -168,3 +168,10 @@ CoreDNS 余波→bookie DNS 失败→Pulsar 不可写 2d9h; platform/edu vs publ
 - **E2E 复测**: IAM 登录✅ / 检索(RAG 命中新语料)✅ / Nebula MATCH 新岗位✅ / 事件总线(learning-behavior→teaching→KT l1 0→1→5)✅ / KT 掌握度 0.3858✅ / 单稿 LLM 生成✅(完整 LangGraph 5-LLM 节点受 CPU 推理 82-160s/次限制在跑)
 - **修复**: ai-service CrashLoop(patch 丢 envFrom + readinessProbe 404, DGO 回写 yaml); agent 11.0.10(五修链: edu_tools 超时 15→120s / 四处陈旧 ns 默认 URL→DNS 失败 / LLM_MODEL 名 qwen2.5-14b-instruct→qwen2.5:14b / generation timeout 60→240s / DGO 回写 yaml)
 - 详见 docs/AUDIT_DOC_VS_CODE_2026-10-24.md §七
+
+## 阶段15(2026-12-05): 推理服务更新接入 + 非高职内容清理 + 全链路复测
+
+- **推理服务更新**: 176 宿主机 ollama 0.40.21 + qwen3:30b(30.5B MoE)接管 ollama-worker 入口;eval 实例 qwen2.5 全家+qwen3:14b;embedding 双实例 bge-m3/qwen3-embedding:0.6b;ollama-v1-proxy backend 修正→ollama-worker(指向 176)
+- **非高职内容清理**: K12 压测课程 24,012 门全部 ARCHIVED(备份表 courses_k12_archive/draft_backup_20261205 可回滚);course-service **11.0.11** 列表默认仅 PUBLISHED/DRAFT——端上 total=45 全高职课(BK12/ZK12/ZB21);软著文档 K12 表述改高职口径
+- **E2E 复测**: IAM✅ 课程列表(纯高职)✅ KG 双源✅ KT 0.3858✅ 事件链✅ RAG 320 语料✅ qwen3:14b 生成质量实测✅(二叉树遍历单选题, 数学正确);qwen3:30b 主力 CPU 满载排队(llama-server 900%+CPU), 性能依赖 GPU——申报书"≤30s"指标 CPU-only 环境不可达, 如实记录
+- 详细报告: docs/TEST_REPORT_2026-12-05.md

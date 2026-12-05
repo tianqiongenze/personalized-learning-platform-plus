@@ -7,7 +7,7 @@ data:
   proxy.py: |
     import json, time, urllib.request
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    OLLAMA = "http://ollama-worker-svc.ai-platform.svc.cluster.local:11434"
+    OLLAMA = "http://ollama-worker.ai-platform.svc.cluster.local:11434"
     class H(BaseHTTPRequestHandler):
         def do_POST(self):
             if "/v1/chat/completions" not in self.path:

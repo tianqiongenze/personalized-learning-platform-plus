@@ -36,6 +36,9 @@ public interface SpringDataCourseRepository extends JpaRepository<CourseEntity, 
     // 彻底移除可选参数: 无过滤用 findByTenantId(Pageable), 有过滤才走 LIKE 版本, 全 ANSI。
     Page<CourseEntity> findByTenantId(UUID tenantId, Pageable pageable);
 
+    // 阶段15(2026-12-05): 非高职内容清理 — 列表默认只取教学可用状态(排除 ARCHIVED/DELETED), K12 压测数据归档后不出现在端上
+    Page<CourseEntity> findByTenantIdAndStatusIn(UUID tenantId, java.util.Collection<CourseStatus> statuses, Pageable pageable);
+
     @Query(value="SELECT c.* FROM courses c WHERE c.tenant_id = :tenantId " +
            "AND c.status = :status " +
            "AND (LOWER(c.code) LIKE LOWER(CONCAT('%', :keyword, '%')) " +

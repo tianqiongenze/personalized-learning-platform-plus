@@ -51,8 +51,11 @@ public class CourseQueryServiceImpl implements CourseQueryService {
         UUID tenantUuid = UUID.fromString(query.tenantId());
         PageRequest pr = PageRequest.of(Math.max(query.page(), 0), Math.max(query.size(), 1));
         // D-04 修复(v2): 无过滤条件时不传可选参数, 避免 TiDB 下 null 绑定参数 binary 转换错误
+        // 阶段15(2026-12-05): 非高职内容清理 — 列表仅含教学可用状态(PUBLISHED/DRAFT), ARCHIVED(含 K12 压测归档)不出端
         Page<CourseEntity> page = (query.keyword() == null || query.keyword().isBlank())
-                ? courseRepository.findByTenantId(tenantUuid, pr)
+                ? courseRepository.findByTenantIdAndStatusIn(tenantUuid,
+                        java.util.List.of(com.platform.course.domain.model.valueobjects.CourseStatus.PUBLISHED,
+                                          com.platform.course.domain.model.valueobjects.CourseStatus.DRAFT), pr)
                 : courseRepository.findWithFilters(tenantUuid, null, query.keyword(), null, null, pr);
         List<CourseListDto> items = page.getContent().stream()
                 .map(CourseQueryServiceImpl::toList).collect(Collectors.toList());
