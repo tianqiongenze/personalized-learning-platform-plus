@@ -6,6 +6,8 @@ _src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 _tree = ast.parse(_src)
 _ns = {"re": re, "HTTPException": Exception}
 for node in _tree.body:
+    if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "MAX_ROWS":
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "<const>", "exec"), _ns)
     if isinstance(node, ast.FunctionDef) and node.name == "sqlguard":
         exec(compile(ast.Module(body=[node], type_ignores=[]), "<sqlguard>", "exec"), _ns)
         sqlguard = _ns["sqlguard"]; break

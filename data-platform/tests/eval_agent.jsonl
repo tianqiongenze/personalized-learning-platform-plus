@@ -1,0 +1,20 @@
+{"id": 1, "question": "上周哪些学生的在线学习进度超过了80%?", "expected_tables": ["dwd.learning_progress"], "expected_filter": "80"}
+{"id": 2, "question": "统计每个班的平均成绩", "expected_tables": ["dwd.grades"], "expected_filter": "group"}
+{"id": 3, "question": "本学期获得省级二等奖以上的学生有哪些?", "expected_tables": ["dwd.awards"], "expected_filter": "省"}
+{"id": 4, "question": "已取得1+X中级证书的学生人数", "expected_tables": ["dwd.certs"], "expected_filter": "count"}
+{"id": 5, "question": "哪个专业的学生总学分进度最高?", "expected_tables": ["ads.student_profile_daily"], "expected_filter": "group"}
+{"id": 6, "question": "对比各专业学生的平均掌握度", "expected_tables": ["ads.student_profile_daily"], "expected_filter": "avg"}
+{"id": 7, "question": "图书借阅量最高的前10名学生", "expected_tables": ["dwd.readings"], "expected_filter": "order"}
+{"id": 8, "question": "企业实习合格率是多少?", "expected_tables": ["dwd.internships"], "expected_filter": "count"}
+{"id": 9, "question": "智能网联新能源汽车相关课程有哪些?", "expected_tables": ["ads.student_profile_daily", "dwd.grades"], "expected_filter": "智能"}
+{"id": 10, "question": "学分认定记录中竞赛类占比", "expected_tables": ["ads.credit_records"], "expected_filter": "group"}
+{"id": 11, "question": "期末考试成绩分布", "expected_tables": ["dwd.grades"], "expected_filter": "group"}
+{"id": 12, "question": "哪些学生连续3天无学习记录?", "expected_tables": ["ads.student_profile_daily"], "expected_filter": "days"}
+{"id": 13, "question": "各知识点的平均掌握度排名", "expected_tables": ["ads.student_profile_daily"], "expected_filter": "avg"}
+{"id": 14, "question": "2024级学生的课程完成率", "expected_tables": ["dwd.learning_progress"], "expected_filter": "count"}
+{"id": 15, "question": "竞赛获奖与学分认定的对应记录", "expected_tables": ["ads.credit_records", "dwd.awards"], "expected_filter": "join"}
+{"id": 16, "question": "证书获取时间分布", "expected_tables": ["dwd.certs"], "expected_filter": "group"}
+{"id": 17, "question": "每个学生的活跃天数统计", "expected_tables": ["ads.student_profile_daily"], "expected_filter": "count"}
+{"id": 18, "question": "掌握度低于0.3的学生名单(聚合口径)", "expected_tables": ["ads.student_profile_daily"], "expected_filter": "group"}
+{"id": 19, "question": "实习企业评价分数排名", "expected_tables": ["dwd.internships"], "expected_filter": "order"}
+{"id": 20, "question": "通知发布后学生的阅读情况", "expected_tables": ["dwd.learning_progress"], "expected_filter": "join"}

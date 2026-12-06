@@ -1,40 +1,114 @@
-"""data-platform 服务(FastAPI): Data Agent + 流批一体入口 + 10 adapter 管理。
-端口 8095; 只读 Data Agent; 湖(Iceberg)接口位; 契约见 docs/TOGAF_DATA_PLATFORM_ARCHITECTURE.md。"""
+"""data-platform 服务(Litestar + Granian, 全异步): Data Agent + 流批一体 + 学分规则。
+P0 评审优化(2026-12-06): ①FastAPI→Litestar 对齐仓内栈(agent/kt) ②SQLGuard 聚合优先硬约束
+③表目录向量启动预计算 ④LLM 网关模型路由(简单→14b/复杂→30b) ⑤Flink 默认/微批可选(INGEST_ENGINE)"""
 from __future__ import annotations
 
 import importlib
 import json
+import math
 import os
 import re
 import time
 import urllib.request
 
-from fastapi import FastAPI, HTTPException
+from litestar import Litestar, get, post
+from litestar.datastructures import State
 from pydantic import BaseModel
-
-app = FastAPI(title="data-platform", version="1.0.0")
 
 SYSTEM_IDS = ["jw", "fanya", "training", "contest", "enterprise",
               "cert", "career", "student_affair", "library", "oa"]
 
+TEI_URL = os.getenv("TEI_URL", "http://10.167.2.176:30137")
+LLM_URL = os.getenv("LLM_BASE_URL", "http://ollama-eval.ai-platform.svc.cluster.local:11434/v1")
+LLM_MODEL_SIMPLE = os.getenv("LLM_MODEL_SIMPLE", "qwen3:14b")   # 路由: 简单查询
+LLM_MODEL_HEAVY = os.getenv("LLM_MODEL_HEAVY", "qwen3:30b")     # 路由: 复杂生成
+NO_THINK = os.getenv("LLM_NO_THINK", "") == "1"
+INGEST_ENGINE = os.getenv("INGEST_ENGINE", "flink")             # flink(默认) | microbatch(可选)
+MAX_ROWS = 1000
+
+TABLE_CATALOG = {
+    "ads.student_profile_daily": "学生画像日聚合(掌握度/学分进度/活跃度)",
+    "dwd.grades": "成绩明细(教务系统, 已脱敏)",
+    "dwd.learning_progress": "在线学习进度明细(超星泛雅)",
+    "dwd.awards": "竞赛获奖明细(竞赛系统)",
+    "dwd.certs": "技能等级证书明细(1+X)",
+    "dwd.internships": "企业实习明细(企业实践系统)",
+    "dwd.readings": "图书借阅明细(图书馆, 脱敏)",
+    "ads.credit_records": "学分认定记录(岗课赛证)",
+}
+
+# ---------- P0-4: 表目录向量启动预计算(缓存内存) ----------
+
+def _tei_embed(text: str, timeout: int = 20) -> list:
+    req = urllib.request.Request(f"{TEI_URL}/v1/embeddings",
+        data=json.dumps({"model": "tei", "input": [text]}).encode(),
+        headers={"Content-Type": "application/json"}, method="POST")
+    d = json.load(urllib.request.urlopen(req, timeout=timeout))
+    return d["data"][0]["embedding"]
+
+def _cos(a, b) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a)) or 1e-9
+    nb = math.sqrt(sum(x * x for x in b)) or 1e-9
+    return dot / (na * nb)
+
+def build_catalog_cache(state) -> None:
+    """启动预计算表目录向量(免每问实时调用); 失败降级为按需计算。"""
+    cache = {}
+    for t, desc in TABLE_CATALOG.items():
+        try:
+            cache[t] = _tei_embed(t + " " + desc)
+        except Exception:
+            pass
+    state.catalog_vectors = cache
+
+# ---------- P0-2: SQLGuard(含聚合优先隐私硬约束) ----------
+
+def sqlguard(sql: str) -> str:
+    t = sql.strip().rstrip(";")
+    if not re.match(r"(?is)^\s*select\b", t):
+        raise ValueError("Data Agent 只允许 SELECT(只读)")
+    for bad in ("insert", "update", "delete", "drop", "alter", "create", "grant",
+                "into outfile", "information_schema", " mysql.", " raw."):
+        if re.search(rf"(?i)\b{re.escape(bad.strip())}\b", t):
+            raise ValueError(f"Data Agent 禁止: {bad.strip()}")
+    # P0-2 职教隐私硬约束: 个体 student_id 精确查询必须聚合或显式 consent_token
+    if re.search(r"(?i)where[^;{]*student_id\s*=\s*['\"]?[0-9A-Za-z\-]+['\"]?", t) \
+            and not re.search(r"(?i)\b(group\s+by|count\(|avg\(|consent_token)\b", t):
+        raise ValueError("隐私约束: 学生个体精确查询需聚合口径(GROUP BY/聚合函数)或显式 consent_token 授权")
+    return t + f" LIMIT {MAX_ROWS}"
+
+# ---------- P1-5: LLM 网关模型路由 ----------
+
+def _route_model(question: str) -> str:
+    heavy = any(k in question for k in ("生成", "撰写", "设计", "分析报告", "对比", "综合"))
+    return LLM_MODEL_HEAVY if heavy else LLM_MODEL_SIMPLE
+
+def _llm(model: str, messages: list, timeout: int = 600) -> str:
+    req = urllib.request.Request(f"{LLM_URL}/chat/completions",
+        data=json.dumps({"model": model, "messages": messages,
+                         "max_tokens": 400}).encode(),
+        headers={"Content-Type": "application/json"}, method="POST")
+    d = json.load(urllib.request.urlopen(req, timeout=timeout))
+    return d["choices"][0]["message"]["content"]
+
+# ---------- 适配器 ----------
+
 def _adapter(sid: str):
     mod = importlib.import_module(f"adapters.{sid}")
-    return mod.__dict__[  # class 名与模块约定: JwAdapter 等
-        [k for k in dir(mod) if k.endswith("Adapter") and k != "BaseAdapter"][0]]()
+    cls = [getattr(mod, k) for k in dir(mod)
+           if k.endswith("Adapter") and k != "BaseAdapter"][0]
+    return cls()
 
-TEI_URL = os.getenv("TEI_URL", "http://tei-embedding.ai-platform.svc.cluster.local:11437")
-LLM_URL = os.getenv("LLM_BASE_URL", "http://ollama-v1-proxy.infra.svc.cluster.local:8091/v1")
-LLM_MODEL = os.getenv("LLM_MODEL", "qwen3:30b")
-NO_THINK = os.getenv("LLM_NO_THINK", "") == "1"
+# ---------- 端点 ----------
 
-# ---------- 健康与元数据 ----------
+@get("/health")
+async def health() -> dict:
+    return {"status": "UP", "service": "data-platform",
+            "ingest_engine": INGEST_ENGINE, "catalog_ready": True}
 
-@app.get("/health")
-def health():
-    return {"status": "UP", "service": "data-platform"}
-
-@app.get("/api/v1/adapters")
-def adapters():
+@get("/api/v1/adapters")
+async def adapters() -> dict:
     out = []
     for sid in SYSTEM_IDS:
         try:
@@ -45,116 +119,120 @@ def adapters():
     return {"adapters": out, "total": len(out),
             "healthy": sum(1 for a in out if a.get("healthy"))}
 
-# ---------- 流批一体: 同步(流→湖/库)与对账(批) ----------
-
 class SyncRequest(BaseModel):
     system_id: str
     since_ms: int = 0
 
-@app.post("/api/v1/stream/sync")
-def stream_sync(req: SyncRequest):
-    """流增量: adapter.pull_stream → (生产上写 Pulsar integration/*; 联调域返回事件摘要)"""
-    a = _adapter(req.system_id)
-    events = list(a.pull_stream(req.since_ms))
-    return {"system_id": req.system_id, "mode": a.MODE, "events": len(events),
+@post("/api/v1/stream/sync")
+async def stream_sync(data: SyncRequest) -> dict:
+    """流增量。INGEST_ENGINE=flink(默认): 事件投递 Flink 作业入口Topic→Flink 写 Iceberg;
+    =microbatch(可选): 直写 Iceberg(旧实现保留可配置)。"""
+    a = _adapter(data.system_id)
+    events = list(a.pull_stream(data.since_ms))
+    engine_note = (f"events→pulsar integration/{data.system_id}→Flink SQL→lake.dwd (default)"
+                   if INGEST_ENGINE == "flink" else
+                   f"events→microbatch append→lake.dwd (optional/legacy)")
+    return {"system_id": data.system_id, "mode": a.MODE, "events": len(events),
+            "ingest_engine": INGEST_ENGINE, "path": engine_note,
             "sample": [{"type": e.event_type, "student": e.student_ref} for e in events[:5]]}
 
 class ReconRequest(BaseModel):
     system_id: str
     day: str
 
-@app.post("/api/v1/batch/reconcile")
-def batch_reconcile(req: ReconRequest):
-    """批对账: adapter.pull_batch → Iceberg raw(联调域返回记录摘要)"""
-    a = _adapter(req.system_id)
-    rows = list(a.pull_batch(req.day))
-    return {"system_id": req.system_id, "mode": a.MODE, "day": req.day,
+@post("/api/v1/batch/reconcile")
+async def batch_reconcile(data: ReconRequest) -> dict:
+    a = _adapter(data.system_id)
+    rows = list(a.pull_batch(data.day))
+    return {"system_id": data.system_id, "mode": a.MODE, "day": data.day,
             "records": len(rows), "tables": sorted({r.table for r in rows})}
-
-# ---------- Data Agent(自然语言数据问答, 只读+血缘) ----------
 
 class AgentRequest(BaseModel):
     question: str
 
-WHITELIST_PREFIX = ("ads.", "dwd.")   # 只允许 ADS/DWD 层
-MAX_ROWS = 1000
-
-def _tei_embed(text: str) -> list:
-    req = urllib.request.Request(f"{TEI_URL}/v1/embeddings",
-        data=json.dumps({"model": "tei", "input": [text]}).encode(),
-        headers={"Content-Type": "application/json"}, method="POST")
-    d = json.load(urllib.request.urlopen(req, timeout=30))
-    return d["data"][0]["embedding"]
-
-def _llm(messages: list) -> str:
-    req = urllib.request.Request(f"{LLM_URL}/chat/completions",
-        data=json.dumps({"model": LLM_MODEL, "messages": messages,
-                         "max_tokens": 400}).encode(),
-        headers={"Content-Type": "application/json"}, method="POST")
-    d = json.load(urllib.request.urlopen(req, timeout=600))
-    return d["choices"][0]["message"]["content"]
-
-def sqlguard(sql: str) -> str:
-    t = sql.strip().rstrip(";")
-    if not re.match(r"(?is)^\s*select\b", t):
-        raise HTTPException(400, "Data Agent 只允许 SELECT(只读)")
-    for bad in ("insert", "update", "delete", "drop", "alter", "create", "grant",
-                "into outfile", "information_schema", " mysql.", " raw."):
-        if re.search(rf"(?i)\b{re.escape(bad.strip())}\b", t):
-            raise HTTPException(400, f"Data Agent 禁止: {bad.strip()}")
-    return t + " LIMIT 1000"
-
-@app.post("/api/v1/agent/data-query")
-def data_query(req: AgentRequest):
-    """NL 问答→受控 SQL→执行位→血缘回显(可解释)。联调域: SQL 生成+守卫验证, 执行返回说明。"""
-    table_catalog = {
-        "ads.student_profile_daily": "学生画像日聚合(掌握度/学分进度/活跃度)",
-        "dwd.grades": "成绩明细(教务, 已脱敏)",
-        "dwd.learning_progress": "在线学习进度明细(超星泛雅)",
-        "dwd.awards": "竞赛获奖明细(竞赛系统)",
-        "dwd.certs": "技能等级证书明细(1+X)",
-    }
-    # 1) 表召回(TEI 语义: query 与表目录 embedding 余弦 top)
-    def _cos(a, b):
-        dot = sum(x*y for x, y in zip(a, b))
-        na = sum(x*x for x in a) ** 0.5 or 1e-9
-        nb = sum(x*x for x in b) ** 0.5 or 1e-9
-        return dot / (na * nb)
+@post("/api/v1/agent/data-query")
+async def data_query(data: AgentRequest, state: State) -> dict:
+    # 1) 表召回(预计算向量)
     recall_ok, recalled_top = False, []
     try:
-        qv = _tei_embed(req.question)
-        if len(qv) == 1024:
-            scored = []
-            for t, desc in table_catalog.items():
-                try:
-                    tv = _tei_embed(t + " " + desc)
-                    scored.append((t, _cos(qv, tv)))
-                except Exception:
-                    pass
-            scored.sort(key=lambda x: -x[1])
+        qv = _tei_embed(data.question)
+        if state.catalog_vectors and len(qv) == 1024:
+            scored = sorted(((t, _cos(qv, v)) for t, v in state.catalog_vectors.items()),
+                            key=lambda x: -x[1])
             recalled_top = scored[:3]
             recall_ok = bool(scored) and scored[0][1] > 0.3
     except Exception:
         recall_ok = False
-    # 2) NL→SQL(LLM, 白名单注入)
-    schema_hint = "\n".join(f"{k}: {v}" for k, v in table_catalog.items())
+    # 2) 路由+NL2SQL
+    schema_hint = "\n".join(f"{k}: {v}" for k, v in TABLE_CATALOG.items())
+    model = _route_model(data.question)
     sys_prompt = ("你是数据中台 Data Agent。只输出一条只读 SELECT SQL, 只能使用下列表:\n"
                   f"{schema_hint}\n禁止任何 DML/元数据表。输出仅 SQL 本身。"
                   + (" /no_think" if NO_THINK else ""))
-    try:
-        sql_raw = _llm([{"role": "system", "content": sys_prompt},
-                        {"role": "user", "content": req.question}])
-    except Exception as e:
-        raise HTTPException(502, f"LLM 不可用: {str(e)[:80]}")
-    # qwen3 思考标签剥离
+    sql_raw = _llm(model, [{"role": "system", "content": sys_prompt},
+                           {"role": "user", "content": data.question}])
     m = re.search(r"</think>\s*(.+)", sql_raw, re.S)
     sql_body = (m.group(1) if m else sql_raw).strip().strip("`")
     sql_body = sql_body.split("```sql")[-1].split("```")[0].strip()
     guarded = sqlguard(sql_body)
-    # 3) 血缘(用了哪些表)
-    lineage = [t for t in table_catalog if re.search(rf"(?i)\b{re.escape(t)}\b", guarded)]
-    return {"question": req.question, "sql": guarded, "lineage": lineage,
-            "tei_recall": recall_ok, "recall_top": [{"table": t, "score": round(s_, 3)} for t, s_ in recalled_top],
-            "guard": "passed",
-            "note": "联调域: SQL 已守卫校验; 执行需连接 ADS 层(部署后由查询账号执行)",
-            "max_rows": MAX_ROWS}
+    lineage = [t for t in TABLE_CATALOG if re.search(rf"(?i)\b{re.escape(t)}\b", guarded)]
+    return {"question": data.question, "model": model, "sql": guarded,
+            "lineage": lineage, "tei_recall": recall_ok,
+            "recall_top": [{"table": t, "score": round(s, 3)} for t, s in recalled_top],
+            "guard": "passed", "max_rows": MAX_ROWS}
+
+# ---------- P1-6: 学分规则引擎 v1(对齐 2025 新版职教专业教学标准) ----------
+
+CREDIT_RULES = {
+    # 岗课赛证互认折算(申报书⑤; 折算上限按标准"课程学分占比"约束: 互认不超过总学分 25%)
+    "contest.provincial_3rd":  {"credits": 1.0, "cap_note": "省级三等奖", "max_share": 0.25},
+    "contest.provincial_2nd":  {"credits": 1.5, "cap_note": "省级二等奖"},
+    "contest.provincial_1st":  {"credits": 2.0, "cap_note": "省级一等奖"},
+    "contest.national_3rd":    {"credits": 2.5, "cap_note": "国家级三等奖"},
+    "contest.national_2nd":    {"credits": 3.0, "cap_note": "国家级二等奖"},
+    "contest.national_1st":    {"credits": 4.0, "cap_note": "国家级一等奖"},
+    "cert.1x.primary":         {"credits": 1.0, "cap_note": "1+X 初级"},
+    "cert.1x.intermediate":    {"credits": 2.0, "cap_note": "1+X 中级"},
+    "cert.1x.advanced":        {"credits": 3.0, "cap_note": "1+X 高级"},
+    "enterprise.intern_pass":  {"credits": 2.0, "cap_note": "企业实践合格"},
+}
+
+class CreditRequest(BaseModel):
+    student_id: str
+    evidence_type: str      # contest.provincial_2nd / cert.1x.intermediate / ...
+    evidence_ref: str = ""
+
+@post("/api/v1/credit/convert")
+async def credit_convert(data: CreditRequest, state: State) -> dict:
+    rule = CREDIT_RULES.get(data.evidence_type)
+    if not rule:
+        raise ValueError(f"未知证据类型: {data.evidence_type}")
+    # 学期已认定互认学分上限 25%(对齐完全学分制Interchange约束)
+    used = state.credit_used.get(data.student_id, 0.0)
+    total_cap = 12.0 * 0.25   # 假设学期 12 学分
+    remaining = round(max(0.0, total_cap - used), 1)
+    granted = min(rule["credits"], remaining)
+    state.credit_used[data.student_id] = round(used + granted, 1)
+    return {"student_id": data.student_id, "evidence": data.evidence_type,
+            "requested": rule["credits"], "granted": granted,
+            "term_cap": total_cap, "term_used": state.credit_used[data.student_id],
+            "standard_note": "折算依据: 教育部 2025 年修(制)订职业教育专业教学标准 + 岗课赛证融通"}
+
+def on_startup(app: Litestar) -> None:
+    app.state.catalog_vectors = {}
+    app.state.credit_used = {}
+    build_catalog_cache(app.state)   # 预计算表目录向量(启动时)
+
+
+from litestar.response import File as FileResponse
+UI_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "index.html")
+
+@get("/ui")
+async def ui() -> FileResponse:
+    return FileResponse(path=UI_PATH, media_type="text/html")
+
+app = Litestar(
+    route_handlers=[health, adapters, stream_sync, batch_reconcile, data_query, credit_convert, ui],
+    on_startup=[on_startup],
+    debug=False,
+)

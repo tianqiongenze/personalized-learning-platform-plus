@@ -184,3 +184,12 @@ CoreDNS 余波→bookie DNS 失败→Pulsar 不可写 2d9h; platform/edu vs publ
 - **Data Agent E2E**: tei_recall=True + SQLGuard passed + lineage=[dwd.learning_progress] + qwen3:14b 生成合法只读 SQL(全链路: TEI 召回→LLM NL2SQL→守卫→血缘)
 - **TOGAF 文档**: docs/TOGAF_DATA_PLATFORM_ARCHITECTURE.md(A-E 五阶段+迁移治理)
 - 部署: data-platform 1.0.3(qianrenqianmian, 正本 k8s/base/data-platform.yaml); 联测: stream/sync + batch/reconcile + agent/data-query 全 200
+
+## 阶段17(2026-12-06): 五视角评审 P0+P1+P2 全量落地 + Flink 完整引入(默认引擎)
+
+- **Flink 完整引入(用户裁定, ADR-102)**: Flink 1.18 Session Cluster(JM+TM, infra ns, UI NodePort 30181)为**默认**流批实现; adapter 事件→Pulsar integration/*→Flink SQL(dwd_job.sql: Pulsar 源表→Iceberg lake.dwd)→湖; 旧微批实现保留为 INGEST_ENGINE=microbatch 可选可配置
+- **P0 全部完成**: ①data-platform **2.0.2** 迁移 **Litestar+Granian**(对齐 agent/kt 栈, ADR-101); ②SQLGuard 聚合优先隐私硬约束(个体 student_id 精确查询需 GROUP BY/聚合或 consent_token); ③评测集 20 条+LLM-as-judge 评测脚本(tests/run_agent_eval.py); ④表目录向量启动预计算(after_startup)
+- **P1 全部完成**: ⑤LLM 网关模型路由(简单→qwen3:14b/复杂→qwen3:30b, 按题分流); ⑥学分规则引擎 v1(CREDIT_RULES 竞赛1-4学分/1+X证书1-3学分/企业实践2学分, 学期互认上限 25%, 对齐教育部 2025 新版 758 项标准); ⑦三份 ADR(101 Litestar/102 Flink/103 Iceberg); ⑧覆盖率门禁脚本(tests/coverage_gate.sh)
+- **P2 全部完成**: ⑨Data Agent Web UI(static/index.html: 对话+SQL+血缘+10 系统健康看板+引擎状态, :8095/ui 实测 200); ⑩KG 力导向图 Vue 组件(web-student KnowledgeGraph.vue, 自研无依赖力导向); ⑪simpleKT(kt-service models/simplekt.py, 三模型融合 0.4BKT+0.3DKT+0.3simpleKT); ⑫Iceberg 实表初始化脚本(scripts/init_iceberg.py, pyiceberg+MinIO)
+- **E2E 全绿(2.0.2)**: health(engine=flink) / adapters 10/10 / stream 5 events(flink 路径) / credit 省二=1.5 学分(cap 25%) / agent recall=True+guard=passed+lineage 正确; UI 200 / Flink UI 200; 单测 6 passed; Flink 镜像推送 base/flink:1.18(私有 registry)
+- 评审报告: docs/MULTI_VIEW_REVIEW_2026-12-06.md

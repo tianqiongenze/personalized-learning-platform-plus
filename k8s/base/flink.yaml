@@ -1,0 +1,58 @@
+# Flink Session Cluster(流批一体默认引擎, ADR-102)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flink-jobmanager
+  namespace: infra
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: flink, component: jobmanager}
+  template:
+    metadata:
+      labels: {app: flink, component: jobmanager}
+    spec:
+      containers:
+      - name: jobmanager
+        image: 10.167.2.175:30500/base/flink:1.18
+        imagePullPolicy: IfNotPresent
+        args: ["jobmanager"]
+        env:
+        - {name: FLINK_PROPERTIES, value: "jobmanager.rpc.address: flink-jobmanager\nrest.port: 8081\n"}
+        ports: [{containerPort: 8081, name: ui}, {containerPort: 6123, name: rpc}]
+        resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {cpu: '1', memory: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flink-jobmanager
+  namespace: infra
+spec:
+  selector: {app: flink, component: jobmanager}
+  ports:
+  - {name: ui, port: 8081, targetPort: 8081, nodePort: 30181}
+  - {name: rpc, port: 6123, targetPort: 6123}
+  type: NodePort
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flink-taskmanager
+  namespace: infra
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: flink, component: taskmanager}
+  template:
+    metadata:
+      labels: {app: flink, component: taskmanager}
+    spec:
+      containers:
+      - name: taskmanager
+        image: 10.167.2.175:30500/base/flink:1.18
+        imagePullPolicy: IfNotPresent
+        args: ["taskmanager"]
+        env:
+        - {name: FLINK_PROPERTIES, value: "jobmanager.rpc.address: flink-jobmanager.jobmanager.infra.svc.cluster.local\n"}
+        ports: [{containerPort: 6122, name: data}]
+        resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: '2', memory: 2Gi}}

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>数据中台 · Data Agent</title>
+<style>
+:root {--p:#1f3b73; --a:#e87122; --bg:#f5f7fa; --ok:#18a058; --err:#d03050;}
+body {font-family: system-ui, "PingFang SC", "Microsoft YaHei"; margin:0; background:var(--bg); color:#222}
+header {background:var(--p); color:#fff; padding:14px 24px; font-size:18px; font-weight:600}
+main {max-width:1100px; margin:24px auto; padding:0 16px; display:grid; grid-template-columns:1fr 340px; gap:16px}
+.card {background:#fff; border-radius:10px; padding:16px; box-shadow:0 1px 4px rgba(0,0,0,.08)}
+h3 {margin:0 0 10px; color:var(--p); font-size:15px}
+#chat {height:340px; overflow:auto; display:flex; flex-direction:column; gap:8px}
+.msg {padding:8px 12px; border-radius:8px; max-width:85%; font-size:13px; white-space:pre-wrap}
+.msg.u {align-self:flex-end; background:var(--p); color:#fff}
+.msg.a {align-self:flex-start; background:#eef1f6}
+.sql {background:#0f172a; color:#7ee787; padding:8px; border-radius:6px; font-family:ui-monospace; font-size:12px; overflow:auto}
+.lineage {margin-top:6px; font-size:12px; color:var(--a)}
+.ask {display:flex; gap:8px; margin-top:10px}
+.ask input {flex:1; padding:9px 12px; border:1px solid #ccd; border-radius:8px; font-size:13px}
+.ask button {background:var(--p); color:#fff; border:0; border-radius:8px; padding:0 18px; cursor:pointer}
+.adapter {display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px dashed #e5e8ef; font-size:13px}
+.dot {width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:6px}
+.ok {background:var(--ok)} .bad {background:var(--err)}
+.badge {font-size:11px; padding:2px 8px; border-radius:10px; background:#eef; color:var(--p)}
+.metric {font-size:12px; color:#667; margin-top:8px}
+</style></head>
+<body>
+<header>数据中台控制台 · Data Agent(流批一体 / Iceberg 湖 / 10 系统接入)</header>
+<main>
+  <section class="card">
+    <h3>自然语言数据问答(只读 · 血缘可解释 · 聚合优先)</h3>
+    <div id="chat"></div>
+    <div class="ask"><input id="q" placeholder="例如: 上周哪些学生的在线学习进度超过了80%?" @keydown.enter="ask">
+    <button onclick="ask()">提问</button></div>
+    <div class="metric">守卫: 只读白名单(ads./dwd.) · 隐私: 个体查询需聚合口径 · 路由: 简单→14b / 复杂→30b · 引擎: <span id="engine"></span></div>
+  </section>
+  <aside>
+    <div class="card"><h3>外部系统接入健康度</h3><div id="adapters">加载中…</div></div>
+    <div class="card" style="margin-top:16px"><h3>流批一体引擎</h3>
+      <div class="adapter"><span>默认引擎</span><span class="badge" id="engineBadge">-</span></div>
+      <div class="adapter"><span>Flink SQL 作业</span><span class="badge">dwd_job.sql</span></div>
+      <div class="adapter"><span>微批(可选)</span><span class="badge">INGEST_ENGINE=microbatch</span></div>
+    </div>
+  </aside>
+</main>
+<script>
+const BASE = location.origin.includes('8095') ? '' : 'http://localhost:8095';
+async function j(p, b) {
+  const r = await fetch(BASE + p, b ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b)} : {});
+  return r.json();
+}
+async function loadAdapters() {
+  const d = await j('/api/v1/adapters');
+  document.getElementById('adapters').innerHTML = d.adapters.map(a =>
+    `<div class="adapter"><span><i class="dot ${a.healthy?'ok':'bad'}"></i>${a.display_name || a.system_id}</span>
+     <span class="badge">${a.mode || 'n/a'}</span></div>`).join('');
+}
+function add(cls, text) {
+  const el = document.createElement('div'); el.className = 'msg ' + cls;
+  el.textContent = text; document.getElementById('chat').appendChild(el);
+  document.getElementById('chat').scrollTop = 1e6; return el;
+}
+async function ask() {
+  const q = document.getElementById('q').value.trim(); if (!q) return;
+  document.getElementById('q').value = '';
+  add('u', q);
+  const el = add('a', '思考中…');
+  try {
+    const d = await j('/api/v1/agent/data-query', {question: q});
+    el.innerHTML = `<div>${d.model} · 守卫通过 · TEI召回:${d.tei_recall}</div>
+      <div class="sql">${d.sql}</div>
+      <div class="lineage">血缘: ${d.lineage.join(' → ')}</div>`;
+  } catch (e) { el.textContent = '查询失败: ' + e.message; }
+}
+loadAdapters(); fetch(BASE+'/health').then(r=>r.json()).then(d=>{
+  document.getElementById('engine').textContent = d.ingest_engine;
+  document.getElementById('engineBadge').textContent = d.ingest_engine;
+});
+</script>
+</body></html>
