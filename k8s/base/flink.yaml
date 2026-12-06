@@ -1,4 +1,4 @@
-# Flink Session Cluster(流批一体默认引擎, ADR-102)
+# Flink Session Cluster(流批一体默认引擎, ADR-102; 镜像内置 iceberg/kafka/kafka-clients/hadoop jars)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,15 +12,25 @@ spec:
     metadata:
       labels: {app: flink, component: jobmanager}
     spec:
+      nodeName: k8s-worker1
       containers:
       - name: jobmanager
-        image: 10.167.2.175:30500/base/flink:1.18
-        imagePullPolicy: IfNotPresent
+        image: 10.167.2.175:30500/base/flink:1.18-iceberg
+        imagePullPolicy: Always
         args: ["jobmanager"]
         env:
-        - {name: FLINK_PROPERTIES, value: "jobmanager.rpc.address: flink-jobmanager\nrest.port: 8081\n"}
+        - name: FLINK_PROPERTIES
+          value: |
+            jobmanager.rpc.address: flink-jobmanager
+            rest.port: 8081
+            rest.bind-address: 0.0.0.0
+            jobmanager.bind-host: 0.0.0.0
         ports: [{containerPort: 8081, name: ui}, {containerPort: 6123, name: rpc}]
+        volumeMounts: [{name: lake-wh, mountPath: /data/lake}]
         resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {cpu: '1', memory: 1Gi}}
+      volumes:
+      - name: lake-wh
+        emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -47,12 +57,20 @@ spec:
     metadata:
       labels: {app: flink, component: taskmanager}
     spec:
+      nodeName: k8s-worker1
       containers:
       - name: taskmanager
-        image: 10.167.2.175:30500/base/flink:1.18
-        imagePullPolicy: IfNotPresent
+        image: 10.167.2.175:30500/base/flink:1.18-iceberg
+        imagePullPolicy: Always
         args: ["taskmanager"]
         env:
-        - {name: FLINK_PROPERTIES, value: "jobmanager.rpc.address: flink-jobmanager.jobmanager.infra.svc.cluster.local\n"}
+        - name: FLINK_PROPERTIES
+          value: |
+            jobmanager.rpc.address: flink-jobmanager
+            taskmanager.host: flink-taskmanager
         ports: [{containerPort: 6122, name: data}]
+        volumeMounts: [{name: lake-wh, mountPath: /data/lake}]
         resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: '2', memory: 2Gi}}
+      volumes:
+      - name: lake-wh
+        emptyDir: {}
