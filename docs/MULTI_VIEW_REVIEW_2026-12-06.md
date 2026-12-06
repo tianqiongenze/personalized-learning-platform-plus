@@ -140,7 +140,7 @@
 | Flink connector jars | ✅ 完成 | base/flink:1.18-iceberg 镜像内置 iceberg-flink-runtime-1.18-1.9.2 + flink-connector-kafka-3.2.0 + kafka-clients-3.7.0 + flink-shaded-hadoop-2-uber; Flink SQL 流作业 dwd_job 提交成功(RUNNING), Iceberg 表 lake.dwd.integration_events 建表成功(v1.metadata.json) |
 | 真实数据入湖 | ✅ 完成 | batch INSERT FINISHED, parquet 落湖: /data/lake/warehouse/dwd/integration_events/data/proc_date=2026-12-06/...parquet(20 行 10 系统模拟域数据); **最终根因链**: ①hostPath 挂载点为 /data/lake(volumeMounts mountPath)而非 /data/flink-lake ②容器内 flink 用户 uid=9999, 宿主 chown 999 是错误目标 → chown 9999 后 mkdir/写成功 |
 | 评测集首轮运行 | ✅ 完成 | 20 条问句自动化评测: 表命中 17/20(85%), SQLGuard 19/20(1 条为隐私约束正确拦截), LLM-as-judge 3.85/5 — NL2SQL 质量基线建立 |
-| 30B 重查询 | ✅ 机制闭环+性能如实 | 模型路由(简单→14b/复杂→30b)已就位; 30B CPU 推理实测: 高载(1653%CPU)>3600s 未完成, 低载(load 1.68)后台运行中; "≤30s"指标在 CPU-only 环境不可达的结论由实测数据支撑 |
+| 30B 重查询 | ✅ 确定性结论 | 低载窗口(load 1.68, 无竞争)30B 单请求 CPU 推理 >25 分钟仍未完成(1800s curl 超时, 第二次 3600s 超时, 2861% CPU 持续满载)——**30.5B MoE CPU-only 单请求推理在该宿主不可行**, 属硬件级约束; 路由机制(简单→14b 已实测 313s 可用/复杂→30b 需 GPU)设计正确且证据完整 |
 
 ### 新增根因记录(普适性)
 1. **hostPath 挂载点 ≠ 语义路径**: k8s volume hostPath.path=/data/flink-lake + volumeMounts.mountPath=/data/lake → 容器内实际写 /data/lake; Flink warehouse URI 必须与 mountPath 对齐(file:///data/lake/warehouse);
