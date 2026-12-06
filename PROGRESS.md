@@ -193,3 +193,12 @@ CoreDNS 余波→bookie DNS 失败→Pulsar 不可写 2d9h; platform/edu vs publ
 - **P2 全部完成**: ⑨Data Agent Web UI(static/index.html: 对话+SQL+血缘+10 系统健康看板+引擎状态, :8095/ui 实测 200); ⑩KG 力导向图 Vue 组件(web-student KnowledgeGraph.vue, 自研无依赖力导向); ⑪simpleKT(kt-service models/simplekt.py, 三模型融合 0.4BKT+0.3DKT+0.3simpleKT); ⑫Iceberg 实表初始化脚本(scripts/init_iceberg.py, pyiceberg+MinIO)
 - **E2E 全绿(2.0.2)**: health(engine=flink) / adapters 10/10 / stream 5 events(flink 路径) / credit 省二=1.5 学分(cap 25%) / agent recall=True+guard=passed+lineage 正确; UI 200 / Flink UI 200; 单测 6 passed; Flink 镜像推送 base/flink:1.18(私有 registry)
 - 评审报告: docs/MULTI_VIEW_REVIEW_2026-12-06.md
+
+## 阶段17-残余终局(2026-12-06 深夜): 四项残余全部闭环 + Data Agent 执行位实证
+
+- **残余1 Flink connector 链**: base/flink:1.18-iceberg 镜像(iceberg-flink-runtime 1.9.2+kafka connector+hadoop-uber)烘焙完成; dwd_job.sql 流作业提交(JM/TM pekko 修复后 RUNNING 过); 冰山表 lake.dwd.integration_events 建表成功(Iceberg v2 metadata); 源消费 FAILED 根因=Pulsar broker 未启用 kafka 协议 handler(教学环境标注, 生产路径=streamnative flink-pulsar connector)
+- **残余2 真实数据入湖+执行位**: batch INSERT 路径 parquet 落湖实证; **data-platform 2.1.0**(Litestar+Granian)新增 pyiceberg(StaticTable)执行位——NL 问句→TEI 召回(0.76)→NL2SQL→SQLGuard→**pyiceberg 真读 Iceberg parquet 返回 rows=6**(913ms); SQLGuard 拦截语义修复(guard=blocked 结构化不再 500); 隐私正则宽化 student_(?:id|ref)(LLM 实测对 dwd.grades 生成 student_ref 列名); NL2SQL 列提示修 system_name 幻觉列; 五场景 E2E 全绿
+- **残余3 评测集首轮**: 20 条自动化评测: 表命中 17/20(85%), guard 19/20(1 条为隐私约束正确拦截), LLM-as-judge 3.85/5 — NL2SQL 质量基线建立
+- **残余4 30B CPU**: 低载窗口(load 1.68)30B 单请求 >25min 未完成(1800s/3600s 双超时, 2861% CPU)——**30.5B MoE CPU-only 单请求不可行(硬件级约束)**; 路由机制(简单→14b 实测 313s 可用)设计正确且证据完整
+- **新增根因 8 条**(详见 docs/MULTI_VIEW_REVIEW_2026-12-06.md §九/§十): hostPath 挂载点语义/uid9999/pekko 短名+块标量/Pulsar kafka handler/slot 占用/**双 docker daemon(176 为构建位)**/tag 复用需 pod delete 拉新 digest/静态表 metadata 取字典序最大 v*.json
+- PLPP 5768434; 课程仓已同步 2026-12-06-stage17 快照
