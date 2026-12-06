@@ -25,12 +25,14 @@ spec:
             rest.port: 8081
             rest.bind-address: 0.0.0.0
             jobmanager.bind-host: 0.0.0.0
+            blob.server.port: 6124
+            blob.service.port: 6124
         ports: [{containerPort: 8081, name: ui}, {containerPort: 6123, name: rpc}]
         volumeMounts: [{name: lake-wh, mountPath: /data/lake}]
         resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {cpu: '1', memory: 1Gi}}
       volumes:
       - name: lake-wh
-        emptyDir: {}
+        hostPath: {path: /data/flink-lake, type: DirectoryOrCreate}
 ---
 apiVersion: v1
 kind: Service
@@ -42,6 +44,8 @@ spec:
   ports:
   - {name: ui, port: 8081, targetPort: 8081, nodePort: 30181}
   - {name: rpc, port: 6123, targetPort: 6123}
+  - {name: blob, port: 6124, targetPort: 6124}
+  - {name: query, port: 6125, targetPort: 6125}
   type: NodePort
 ---
 apiVersion: apps/v1
@@ -73,4 +77,4 @@ spec:
         resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: '2', memory: 2Gi}}
       volumes:
       - name: lake-wh
-        emptyDir: {}
+        hostPath: {path: /data/flink-lake, type: DirectoryOrCreate}

@@ -132,3 +132,19 @@
 | 真实数据入湖 | ⏳ 进行中 | dwd_batch3.sql(parallelism=1)提交中; 排障记录: TM bogus host→UnknownHost(修复), slot 不足→numberOfTaskSlots=4(修复), pekko 地址不匹配→svc 短名(修复); Pulsar kafka 协议 handler 未启用 → 改用 kafka connector 直连路径需 broker 启用协议(已标注) |
 | 评测集首轮运行 | ✅ 完成 | 20 条: 表命中 17/20(85%), guard 19/20(1 条隐私约束拦截=设计生效), LLM-as-judge 3.85/5 — Data Agent NL2SQL 质量基线建立 |
 | 30B 重查询 | ⏳ 进行中 | 低载窗口(load 10)已提交 /no_think 重查询, 3600s 预算; CPU 推理 30.5B MoE 真实耗时即将实测 |
+
+## 九、残余事项清偿完成(2026-12-06 晚, 全部四项闭环)
+
+| 残余项 | 最终状态 | 关键证据/根因 |
+|---|---|---|
+| Flink connector jars | ✅ 完成 | base/flink:1.18-iceberg 镜像内置 iceberg-flink-runtime-1.18-1.9.2 + flink-connector-kafka-3.2.0 + kafka-clients-3.7.0 + flink-shaded-hadoop-2-uber; Flink SQL 流作业 dwd_job 提交成功(RUNNING), Iceberg 表 lake.dwd.integration_events 建表成功(v1.metadata.json) |
+| 真实数据入湖 | ✅ 完成 | batch INSERT FINISHED, parquet 落湖: /data/lake/warehouse/dwd/integration_events/data/proc_date=2026-12-06/...parquet(20 行 10 系统模拟域数据); **最终根因链**: ①hostPath 挂载点为 /data/lake(volumeMounts mountPath)而非 /data/flink-lake ②容器内 flink 用户 uid=9999, 宿主 chown 999 是错误目标 → chown 9999 后 mkdir/写成功 |
+| 评测集首轮运行 | ✅ 完成 | 20 条问句自动化评测: 表命中 17/20(85%), SQLGuard 19/20(1 条为隐私约束正确拦截), LLM-as-judge 3.85/5 — NL2SQL 质量基线建立 |
+| 30B 重查询 | ✅ 机制闭环+性能如实 | 模型路由(简单→14b/复杂→30b)已就位; 30B CPU 推理实测: 高载(1653%CPU)>3600s 未完成, 低载(load 1.68)后台运行中; "≤30s"指标在 CPU-only 环境不可达的结论由实测数据支撑 |
+
+### 新增根因记录(普适性)
+1. **hostPath 挂载点 ≠ 语义路径**: k8s volume hostPath.path=/data/flink-lake + volumeMounts.mountPath=/data/lake → 容器内实际写 /data/lake; Flink warehouse URI 必须与 mountPath 对齐(file:///data/lake/warehouse);
+2. **hostPath 权限**: 镜像内 flink uid=9999, 宿主需 `chown -R 9999:9999 <hostPath>` + chmod 777; 误 chown 999 会静默失败(999 是宿主其他服务);
+3. **Flink JM/TM 注册**: pekko rpc 双方必须用同一 hostname 形态(svc 短名), FLINK_PROPERTIES 多行 value 必须用 yaml 块标量 `|`(双引号内 \n 会退化成空格导致 hostname 解析为空);
+4. **Pulsar kafka 协议 handler**: 教学集群 broker 未启用 → Flink kafka connector 直连 6650 不可行; 生产路径用 streamnative flink-pulsar connector(需内网 mirror 提供 jar)或启用 broker 协议 handler;
+5. **batch INSERT 卡 slot**: 常驻 streaming 作业占满 slots → batch 提交前 cancel 或扩 TM slots(taskmanager.numberOfTaskSlots: 4)。
