@@ -67,7 +67,7 @@ spec:
         - name: FLINK_PROPERTIES
           value: |
             jobmanager.rpc.address: flink-jobmanager
-            taskmanager.host: flink-taskmanager
+            taskmanager.numberOfTaskSlots: 4
         ports: [{containerPort: 6122, name: data}]
         volumeMounts: [{name: lake-wh, mountPath: /data/lake}]
         resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: '2', memory: 2Gi}}

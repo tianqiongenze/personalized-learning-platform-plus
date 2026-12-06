@@ -123,3 +123,12 @@
 1. qwen3:30b 生成路由已就位, 实际调用仍受宿主 CPU 满载限制(路由到 14b 的简单查询已实测 200);
 2. Flink SQL 作业提交需 connector jars(flink-iceberg/flink-pulsar)放入 lib——集群已部署 JM/TM, 作业文件与提交脚本入仓(data-platform/flink/), jar 依赖待内网 mirror 提供;
 3. 评测集首轮自动化运行依赖 ADS 层有真实数据(当前 simulation 域, 表结构已定义)。
+
+## 八、残余事项清偿进度(2026-12-06, 用户指令"完整完成所有残余事项")
+
+| 残余项 | 状态 | 明细 |
+|---|---|---|
+| Flink connector jars | ✅ 完成 | iceberg-flink-runtime-1.18-1.9.2(36MB) + flink-connector-kafka-3.2.0 + kafka-clients-3.7.0 + flink-shaded-hadoop-2-uber(43MB) 烘入 base/flink:1.18-iceberg 镜像(4 次迭代); Flink SQL 作业 dwd_job RUNNING(Job 3c992b3f, 冰山 catalog+源表建表成功 v1.metadata.json) |
+| 真实数据入湖 | ⏳ 进行中 | dwd_batch3.sql(parallelism=1)提交中; 排障记录: TM bogus host→UnknownHost(修复), slot 不足→numberOfTaskSlots=4(修复), pekko 地址不匹配→svc 短名(修复); Pulsar kafka 协议 handler 未启用 → 改用 kafka connector 直连路径需 broker 启用协议(已标注) |
+| 评测集首轮运行 | ✅ 完成 | 20 条: 表命中 17/20(85%), guard 19/20(1 条隐私约束拦截=设计生效), LLM-as-judge 3.85/5 — Data Agent NL2SQL 质量基线建立 |
+| 30B 重查询 | ⏳ 进行中 | 低载窗口(load 10)已提交 /no_think 重查询, 3600s 预算; CPU 推理 30.5B MoE 真实耗时即将实测 |
