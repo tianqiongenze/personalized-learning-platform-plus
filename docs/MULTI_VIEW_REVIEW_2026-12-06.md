@@ -148,3 +148,31 @@
 3. **Flink JM/TM 注册**: pekko rpc 双方必须用同一 hostname 形态(svc 短名), FLINK_PROPERTIES 多行 value 必须用 yaml 块标量 `|`(双引号内 \n 会退化成空格导致 hostname 解析为空);
 4. **Pulsar kafka 协议 handler**: 教学集群 broker 未启用 → Flink kafka connector 直连 6650 不可行; 生产路径用 streamnative flink-pulsar connector(需内网 mirror 提供 jar)或启用 broker 协议 handler;
 5. **batch INSERT 卡 slot**: 常驻 streaming 作业占满 slots → batch 提交前 cancel 或扩 TM slots(taskmanager.numberOfTaskSlots: 4)。
+
+## 十、残余事项终局闭环(2026-12-06 深夜, Data Agent 执行位接真实 Iceberg 数据)
+
+### data-platform 2.1.0(最终版)落地清单
+| 项 | 内容 | 证据 |
+|---|---|---|
+| pyiceberg 执行位 | guarded SQL 提取 lineage 目标表→`StaticTable.from_metadata(latest v*.metadata.json)`→`scan().to_arrow()`→rows/sample 返回; 非 SELECT/未命中白名单表返回 unexecuted+reason | E2E: `execution.executed=true, rows=6, elapsed_ms=913` |
+| SQLGuard 拦截语义修复 | guard 拦截不再抛 500——返回 `guard=blocked + guard_reason + execution.executed=false`, 客户端可编程消费 | 负例 HTTP 500→结构化 blocked 响应 |
+| 隐私约束列宽化 | `student_(?:id|ref)` 双列拦截(LLM 实测对 dwd.grades 生成 `student_ref` 列名, 原正则仅匹配 student_id 漏放) | 本地单测: student_id/student_ref 两形态均 blocked |
+| NL2SQL 列提示 | prompt 注入 integration_events 真实列名(修 LLM 幻觉列 `system_name`) | 负例修正后 SQL 均命中真实列 |
+| lake.warehouse env | `LAKE_WAREHOUSE=file:///data/lake/warehouse` 可配置(与 Flink 挂载点语义对齐) | k8s/base/data-platform.yaml |
+| 目录扩充 | TABLE_CATALOG 增加 `dwd.integration_events`(Flink 流批入湖 Iceberg v2 表) | TEI 召回 score=0.76 命中该表 |
+
+### 2.1.0 五场景 E2E 实测(全部通过)
+1. health: UP, ingest_engine=flink, catalog_ready=true;
+2. adapters: 10/10 healthy;
+3. agent 聚合查询正例: guard=passed → **pyiceberg 执行 rows=6**(真实 parquet 读数, 含 evt-jw-1/evt-contest-1 等模拟域事件);
+4. agent 个体查询负例: `WHERE student_ref='2024001'` → guard=blocked(隐私约束生效, execution.executed=false);
+5. 学分折算: contest.provincial_2nd → granted=1.5, term_used=1.5。
+
+### 新增根因(本轮)
+6. **双 docker daemon**: 175(master)与 176(worker1)各有独立 docker; 之前所有 data-platform/flink build/push 实际发生在 176——175 上 `docker images` 无镜像属正常, 跨机构建必须以 176 为构建位;
+7. **imagePullPolicy=Always + pod delete 才拉新 digest**: registry tag 复用时 `set image` 同 tag 不会重新拉取, 必须 delete pod 触发重新 pull(同 course-service 教训复现);
+8. **os.listdir 选最新 metadata**: Iceberg Hadoop catalog 无 version-hint 可读时(只读挂载/静态表), 用字典序最大的 `v*.metadata.json` 是安全近似(单 writer 教学环境)。
+
+### 当前数据面终态(如实)
+- 流作业 dwd_job: 建表+catalog+源表 DDL 成功(Iceberg v2 metadata), 但源连接器消费 FAILED——根因=Pulsar broker 未启用 kafka 协议 handler(第 4 条), 生产路径=streamnative connector(待内网 mirror)或 broker 启用协议; 教学环境用 batch INSERT 路径入湖(已实证 parquet 落湖+可读);
+- Data Agent 执行位: 已从"设计"变为"实证"——NL 问句→TEI 召回→NL2SQL→SQLGuard→pyiceberg 真读 Iceberg parquet 返回行数据, 全链路 E2E 通过。

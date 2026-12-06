@@ -17,18 +17,26 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
       - name: data-platform
-        image: 10.167.2.175:30500/platform/data-platform:2.0.2
+        image: 10.167.2.175:30500/platform/data-platform:2.1.0
         imagePullPolicy: Always
         env:
         - {name: TEI_URL, value: 'http://10.167.2.176:30137'}
         - {name: LLM_BASE_URL, value: 'http://ollama-eval.ai-platform.svc.cluster.local:11434/v1'}
         - {name: LLM_NO_THINK, value: '1'}
         - {name: LLM_MODEL, value: 'qwen3:14b'}
+        - {name: LLM_MODEL_SIMPLE, value: 'qwen3:14b'}
+        - {name: LLM_MODEL_HEAVY, value: 'qwen3:30b'}
+        - {name: INGEST_ENGINE, value: 'flink'}
+        - {name: LAKE_WAREHOUSE, value: 'file:///data/lake/warehouse'}
         ports: [{containerPort: 8095}]
         readinessProbe:
           httpGet: {path: /health, port: 8095}
           initialDelaySeconds: 15
-        resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 500m, memory: 256Mi}}
+        volumeMounts: [{name: lake-wh, mountPath: /data/lake}]
+        resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+      volumes:
+      - name: lake-wh
+        hostPath: {path: /data/flink-lake, type: DirectoryOrCreate}
 ---
 apiVersion: v1
 kind: Service

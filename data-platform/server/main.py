@@ -24,6 +24,7 @@ LLM_MODEL_SIMPLE = os.getenv("LLM_MODEL_SIMPLE", "qwen3:14b")   # 路由: 简单
 LLM_MODEL_HEAVY = os.getenv("LLM_MODEL_HEAVY", "qwen3:30b")     # 路由: 复杂生成
 NO_THINK = os.getenv("LLM_NO_THINK", "") == "1"
 INGEST_ENGINE = os.getenv("INGEST_ENGINE", "flink")             # flink(默认) | microbatch(可选)
+LAKE_WAREHOUSE = os.getenv("LAKE_WAREHOUSE", "file:///data/lake/warehouse")
 MAX_ROWS = 1000
 
 TABLE_CATALOG = {
@@ -34,6 +35,7 @@ TABLE_CATALOG = {
     "dwd.certs": "技能等级证书明细(1+X)",
     "dwd.internships": "企业实习明细(企业实践系统)",
     "dwd.readings": "图书借阅明细(图书馆, 脱敏)",
+    "dwd.integration_events": "跨系统事件明细(Flink 流批入湖, Iceberg v2, proc_date 分区)",
     "ads.credit_records": "学分认定记录(岗课赛证)",
 }
 
@@ -72,8 +74,8 @@ def sqlguard(sql: str) -> str:
                 "into outfile", "information_schema", " mysql.", " raw."):
         if re.search(rf"(?i)\b{re.escape(bad.strip())}\b", t):
             raise ValueError(f"Data Agent 禁止: {bad.strip()}")
-    # P0-2 职教隐私硬约束: 个体 student_id 精确查询必须聚合或显式 consent_token
-    if re.search(r"(?i)where[^;{]*student_id\s*=\s*['\"]?[0-9A-Za-z\-]+['\"]?", t) \
+    # P0-2 职教隐私硬约束: 个体 student_id/student_ref 精确查询必须聚合或显式 consent_token
+    if re.search(r"(?i)where[^;{]*student_(?:id|ref)\s*=\s*['\"]?[0-9A-Za-z\-]+['\"]?", t) \
             and not re.search(r"(?i)\b(group\s+by|count\(|avg\(|consent_token)\b", t):
         raise ValueError("隐私约束: 学生个体精确查询需聚合口径(GROUP BY/聚合函数)或显式 consent_token 授权")
     return t + f" LIMIT {MAX_ROWS}"
@@ -166,20 +168,60 @@ async def data_query(data: AgentRequest, state: State) -> dict:
     # 2) 路由+NL2SQL
     schema_hint = "\n".join(f"{k}: {v}" for k, v in TABLE_CATALOG.items())
     model = _route_model(data.question)
+    col_hint = ("参考列: dwd.integration_events(event_id/system_id/event_type/student_ref/payload/event_ts/proc_date); "
+                "其余表按其语义描述中出现的口径列聚合, 未知列一律用 COUNT(*)/GROUP BY 已知维度列。")
     sys_prompt = ("你是数据中台 Data Agent。只输出一条只读 SELECT SQL, 只能使用下列表:\n"
-                  f"{schema_hint}\n禁止任何 DML/元数据表。输出仅 SQL 本身。"
+                  f"{schema_hint}\n{col_hint}\n禁止任何 DML/元数据表。输出仅 SQL 本身。"
                   + (" /no_think" if NO_THINK else ""))
     sql_raw = _llm(model, [{"role": "system", "content": sys_prompt},
                            {"role": "user", "content": data.question}])
     m = re.search(r"</think>\s*(.+)", sql_raw, re.S)
     sql_body = (m.group(1) if m else sql_raw).strip().strip("`")
     sql_body = sql_body.split("```sql")[-1].split("```")[0].strip()
-    guarded = sqlguard(sql_body)
+    try:
+        guarded = sqlguard(sql_body)
+    except ValueError as e:
+        return {"question": data.question, "model": model, "sql": sql_body,
+                "lineage": [], "tei_recall": recall_ok, "recall_top": [],
+                "guard": "blocked", "guard_reason": str(e), "max_rows": MAX_ROWS,
+                "execution": {"executed": False, "engine": "pyiceberg(StaticTable)",
+                              "rows": None, "reason": f"SQLGuard 拦截: {e}",
+                              "elapsed_ms": None}}
     lineage = [t for t in TABLE_CATALOG if re.search(rf"(?i)\b{re.escape(t)}\b", guarded)]
+    # 3) 执行位(pyiceberg 读 Iceberg 实表; 目录里存在的表才可执行, 其余返回 unexecuted 原因)
+    execution = {"executed": False, "engine": "pyiceberg(StaticTable)", "rows": None,
+                 "reason": None, "elapsed_ms": None}
+    target = next((t for t in lineage if "/" in t or t.startswith(("dwd.", "ads."))), None)
+    t0 = time.monotonic()
+    try:
+        if target and re.match(r"(?i)^\s*select\b", guarded):
+            _ns, _tbl = target.split(".", 1)
+            _meta_dir = os.path.join(LAKE_WAREHOUSE.replace("file://", ""),
+                                     _ns, _tbl, "metadata")
+            _hints = sorted(f for f in os.listdir(_meta_dir) if f.startswith("v") and f.endswith(".metadata.json"))
+            if not _hints:
+                execution["reason"] = f"lake 中无 {target} 元数据(尚未建表入湖)"
+            else:
+                from pyiceberg.table import StaticTable
+                _t = StaticTable.from_metadata(
+                    os.path.join(_meta_dir, _hints[-1]))
+                _ar = _t.scan().to_arrow()
+                if _ar.num_rows > MAX_ROWS:
+                    _ar = _ar.slice(0, MAX_ROWS)
+                execution.update(executed=True, rows=_ar.num_rows,
+                                 sample=_ar.to_pylist()[:5])
+        elif not target:
+            execution["reason"] = "SQL 未命中目录内任何 Iceberg 表(仅限 dwd./ads. 白名单)"
+        else:
+            execution["reason"] = "非 SELECT 语句, 拒绝执行(只读约束)"
+    except Exception as e:
+        execution.update(executed=False, reason=f"执行失败: {str(e)[:160]}")
+    execution["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
     return {"question": data.question, "model": model, "sql": guarded,
             "lineage": lineage, "tei_recall": recall_ok,
             "recall_top": [{"table": t, "score": round(s, 3)} for t, s in recalled_top],
-            "guard": "passed", "max_rows": MAX_ROWS}
+            "guard": "passed", "max_rows": MAX_ROWS,
+            "execution": execution}
 
 # ---------- P1-6: 学分规则引擎 v1(对齐 2025 新版职教专业教学标准) ----------
 
